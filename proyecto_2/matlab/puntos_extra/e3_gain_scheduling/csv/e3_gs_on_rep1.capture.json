@@ -1,0 +1,12 @@
+{
+  "command": "runpid 255 3000 1000 8000",
+  "setup": [
+    "pid 0.03540 0.02500 0.00060 0.1000",
+    "ref 34.778 5.00",
+    "gs on 18.0 0.02200 0.04500 0.00020"
+  ],
+  "status": "complete",
+  "result": "w_final_alcanzada",
+  "warnings": [],
+  "rows": 102
+}

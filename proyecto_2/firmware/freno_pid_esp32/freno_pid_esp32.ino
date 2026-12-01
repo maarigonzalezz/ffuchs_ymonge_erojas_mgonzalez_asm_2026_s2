@@ -548,6 +548,16 @@ AbsState absState = {true, false, 0, 0UL, 0.0f, 0.0f};
 
 void absReset() { absState = {true, false, 0, 0UL, 0.0f, 0.0f}; }
 
+// Parametros y estado del Gain Scheduling por regiones de velocidad (E3).
+float gsWThreshold =
+    18.0f; // [rad/s] umbral de entrada a region de baja velocidad
+const float GS_HYST_RAD_S =
+    3.0f; // histeresis para evitar conmutaciones por ruido
+bool gsInLow = false;
+PidGains gsLowGains = {0.022f, 0.045f, 0.0002f, 0.10f};
+
+void gsReset() { gsInLow = false; }
+
 // El motor solo arranca tras dar tiempo al servo para liberar la zapata.
 void iniciarManual(int pwm) {
   setMotorPWM(0);
@@ -586,6 +596,7 @@ void iniciarEnsayoPid(int pwm, uint32_t spinup, uint32_t pre,
   trial.usePid = true;
   pidReset();
   absReset();
+  gsReset();
   pidFlags = 0;
 }
 
@@ -598,11 +609,24 @@ void ejecutarPid(uint32_t now) {
     wRef = refWStop;
   trial.wRef = wRef;
   pidFlags = 0;
-  // HOOK_GS: (extra E3, gain scheduling) si extraGsOn, elegir aqui pidGains
-  // segun radS y marcar
-  //          pidFlags |= FLAG_GS en la region activa. Va ANTES de pidPaso().
+  // HOOK_GS: (extra E3, gain scheduling) si extraGsOn, conmuta a ganancias de
+  // baja velocidad con histeresis y transferencia suave (pid.i ya incluye Ki).
+  PidGains baseGains = pidGains;
+  if (extraGsOn) {
+    if (!gsInLow && radS <= gsWThreshold) {
+      gsInLow = true;
+    } else if (gsInLow && radS >= gsWThreshold + GS_HYST_RAD_S) {
+      gsInLow = false;
+    }
+    if (gsInLow) {
+      pidGains = gsLowGains;
+      pidGains.tf = baseGains.tf;
+      pidFlags |= FLAG_GS;
+    }
+  }
   float iPrev = pid.i;
   float u = pidPaso(wRef, radS);
+  pidGains = baseGains; // restaura ganancias nominales tras el paso
   // HOOK_ABS: (extra E1, antibloqueo) si extraAbsOn, monitorea desaceleracion
   // filtrada con histeresis
   //           y modula/libera u congelando el integrador mientras protege
@@ -735,6 +759,7 @@ void actualizarEnsayo(uint32_t now) {
       }
       pidReset();
       absReset();
+      gsReset();
       trial.wRef0 = radS; // wref(0) = wf(0): sin salto inicial
       trial.wRef = radS;
       pidFlags = 0;
@@ -860,9 +885,11 @@ void imprimirInfo() {
                pidGains.ki, pidGains.kd, pidGains.tf);
   serialPrintf("Ref: rate=%.2f rad/s^2, w_stop=%.2f rad/s\n", refRate,
                refWStop);
-  serialPrintf("Extras: ABS=%s (on=%.1f off=%.1f fac=%.2f) | GS=%s\n",
+  serialPrintf("Extras: ABS=%s (on=%.1f off=%.1f fac=%.2f) | GS=%s (w<=%.1f "
+               "kp=%.4f ki=%.4f kd=%.4f)\n",
                extraAbsOn ? "on" : "off", absAlphaOn, absAlphaOff, absFactor,
-               extraGsOn ? "on" : "off");
+               extraGsOn ? "on" : "off", gsWThreshold, gsLowGains.kp,
+               gsLowGains.ki, gsLowGains.kd);
 }
 
 // ---------- Ayuda ----------
@@ -896,6 +923,8 @@ void imprimirAyuda() {
                 "defecto 20 ms)");
   serialPrintln("  disc [euler | tustin]        metodo de discretizacion del "
                 "PID (por defecto euler)");
+  serialPrintln("  gs [off | on [w kp ki kd]]   gain scheduling en baja "
+                "velocidad (por defecto off)");
   serialPrintln("  info         parametros activos (pines, servo, sensor, PID, "
                 "referencia)");
   serialPrintln("  runpid <pwm_ini> <spinup_ms> <pre_ms> <dur_ms>");
@@ -1160,6 +1189,40 @@ void procesarComando(String line) {
     }
     serialPrintf("#OK disc=%s\n",
                  (discMode == DISC_TUSTIN) ? "tustin" : "euler");
+
+  } else if (cmd == "gs") {
+    if (n == 1) {
+      // solo consulta
+    } else if (n == 2 && t[1].equalsIgnoreCase("off")) {
+      extraGsOn = false;
+      gsReset();
+    } else if (n == 2 && t[1].equalsIgnoreCase("on")) {
+      extraGsOn = true;
+      gsReset();
+    } else if (n == 6 && t[1].equalsIgnoreCase("on")) {
+      float wTh, kpL, kiL, kdL;
+      if (!leerReal(t[2], 1.0f, 500.0f, wTh) ||
+          !leerReal(t[3], 0.0f, 100.0f, kpL) ||
+          !leerReal(t[4], 0.0f, 1000.0f, kiL) ||
+          !leerReal(t[5], 0.0f, 100.0f, kdL)) {
+        serialPrintln(
+            "#ERR uso: gs on <w_th 1..500> <kp_low> <ki_low> <kd_low>");
+        return;
+      }
+      gsWThreshold = wTh;
+      gsLowGains.kp = kpL;
+      gsLowGains.ki = kiL;
+      gsLowGains.kd = kdL;
+      extraGsOn = true;
+      gsReset();
+    } else {
+      serialPrintln("#ERR uso: gs | gs off | gs on | gs on <w_th> <kp_low> "
+                    "<ki_low> <kd_low>");
+      return;
+    }
+    serialPrintf("#OK gs=%s w_th=%.1f kp_low=%.4f ki_low=%.4f kd_low=%.4f\n",
+                 extraGsOn ? "on" : "off", gsWThreshold, gsLowGains.kp,
+                 gsLowGains.ki, gsLowGains.kd);
 
   } else if (cmd == "runpid") {
     uint32_t pwm, spinup, pre, duration;
