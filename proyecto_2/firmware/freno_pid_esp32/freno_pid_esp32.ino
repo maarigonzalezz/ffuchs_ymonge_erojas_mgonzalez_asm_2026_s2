@@ -558,6 +558,47 @@ PidGains gsLowGains = {0.022f, 0.045f, 0.0002f, 0.10f};
 
 void gsReset() { gsInLow = false; }
 
+// Parametros de perturbacion fisica reproducible en el actuador (E4).
+// Durante [pertStartMs, pertEndMs] desde el corte, suma pertDu al freno fisico
+// aplicado al servo (acotado en [0, 1] => [RELEASE, MAX_SAFE]) sin alterar
+// uBrake (comando logico del controlador) ni comprometer la seguridad.
+bool extraPertOn = false;     // E4: perturbacion reproducible de friccion
+uint32_t pertStartMs = 250UL; // [ms] inicio de la ventana desde corte
+uint32_t pertEndMs = 550UL;   // [ms] fin de la ventana desde corte
+float pertDu = 0.45f;         // incremento fisico de freno en el actuador
+
+void aplicarFrenoConPert(float uCmd, uint32_t now) {
+  if (!isfinite(uCmd)) {
+    setMotorPWM(0);
+    uCmd = 0.0f;
+  }
+  if (uCmd < 0.0f)
+    uCmd = 0.0f;
+  if (uCmd > 1.0f)
+    uCmd = 1.0f;
+
+  float uFisico = uCmd;
+  if (extraPertOn && trial.phase == TRIAL_BRAKE) {
+    uint32_t elapsedMs = (now - trial.phaseStartUs) / 1000UL;
+    if (elapsedMs >= pertStartMs && elapsedMs <= pertEndMs) {
+      uFisico += pertDu;
+      if (uFisico < 0.0f)
+        uFisico = 0.0f;
+      if (uFisico > 1.0f)
+        uFisico = 1.0f;
+    }
+  }
+
+  uBrake = uCmd;
+  if (uFisico <= 0.0f) {
+    servoWriteDeg(SERVO_RELEASE_DEG);
+  } else {
+    setMotorPWM(0);
+    servoWriteDeg(SERVO_CONTACT_DEG +
+                  uFisico * (SERVO_MAX_SAFE_DEG - SERVO_CONTACT_DEG));
+  }
+}
+
 // El motor solo arranca tras dar tiempo al servo para liberar la zapata.
 void iniciarManual(int pwm) {
   setMotorPWM(0);
@@ -672,7 +713,8 @@ void ejecutarPid(uint32_t now) {
       pidFlags |= FLAG_ABS;
     }
   }
-  aplicarFreno(u); // u > 0 mantiene el motor apagado; u = 0 libera la zapata
+  aplicarFrenoConPert(
+      u, now); // aplica comando + perturbacion fisica E4 (si activa)
   if (uBrake <= 0.0f)
     pidFlags |= FLAG_U_MIN;
   if (uBrake >= 1.0f)
@@ -769,8 +811,13 @@ void actualizarEnsayo(uint32_t now) {
     trial.phase = TRIAL_BRAKE;
     trial.phaseStartUs = now;
   }
-  if (trial.usePid && trial.phase == TRIAL_BRAKE)
-    ejecutarPid(now);
+  if (trial.phase == TRIAL_BRAKE) {
+    if (trial.usePid) {
+      ejecutarPid(now);
+    } else if (extraPertOn) {
+      aplicarFrenoConPert(trial.brake, now);
+    }
+  }
   registrarMuestra(now);
   if (trial.phase != TRIAL_BRAKE)
     return;
@@ -886,10 +933,11 @@ void imprimirInfo() {
   serialPrintf("Ref: rate=%.2f rad/s^2, w_stop=%.2f rad/s\n", refRate,
                refWStop);
   serialPrintf("Extras: ABS=%s (on=%.1f off=%.1f fac=%.2f) | GS=%s (w<=%.1f "
-               "kp=%.4f ki=%.4f kd=%.4f)\n",
+               "kp=%.4f ki=%.4f kd=%.4f) | PERT=%s (%lu..%lu ms du=%.2f)\n",
                extraAbsOn ? "on" : "off", absAlphaOn, absAlphaOff, absFactor,
                extraGsOn ? "on" : "off", gsWThreshold, gsLowGains.kp,
-               gsLowGains.ki, gsLowGains.kd);
+               gsLowGains.ki, gsLowGains.kd, extraPertOn ? "on" : "off",
+               (unsigned long)pertStartMs, (unsigned long)pertEndMs, pertDu);
 }
 
 // ---------- Ayuda ----------
@@ -925,6 +973,8 @@ void imprimirAyuda() {
                 "PID (por defecto euler)");
   serialPrintln("  gs [off | on [w kp ki kd]]   gain scheduling en baja "
                 "velocidad (por defecto off)");
+  serialPrintln("  pert [off | on [t1 t2 du]]   perturbacion fisica en servo "
+                "(por defecto off; ej: pert on 250 550 0.45)");
   serialPrintln("  info         parametros activos (pines, servo, sensor, PID, "
                 "referencia)");
   serialPrintln("  runpid <pwm_ini> <spinup_ms> <pre_ms> <dur_ms>");
@@ -1223,6 +1273,35 @@ void procesarComando(String line) {
     serialPrintf("#OK gs=%s w_th=%.1f kp_low=%.4f ki_low=%.4f kd_low=%.4f\n",
                  extraGsOn ? "on" : "off", gsWThreshold, gsLowGains.kp,
                  gsLowGains.ki, gsLowGains.kd);
+
+  } else if (cmd == "pert") {
+    if (n == 1) {
+      // solo consulta
+    } else if (n == 2 && t[1].equalsIgnoreCase("off")) {
+      extraPertOn = false;
+    } else if (n == 2 && t[1].equalsIgnoreCase("on")) {
+      extraPertOn = true;
+    } else if (n == 5 && t[1].equalsIgnoreCase("on")) {
+      uint32_t t1, t2;
+      float du;
+      if (!leerEntero(t[2], 0, 10000, t1) ||
+          !leerEntero(t[3], t1 + 20, 10000, t2) ||
+          !leerReal(t[4], -0.8f, 0.8f, du)) {
+        serialPrintln("#ERR uso: pert on <t1_ms> <t2_ms> <du -0.8..0.8>");
+        return;
+      }
+      pertStartMs = t1;
+      pertEndMs = t2;
+      pertDu = du;
+      extraPertOn = true;
+    } else {
+      serialPrintln("#ERR uso: pert | pert off | pert on | pert on <t1_ms> "
+                    "<t2_ms> <du>");
+      return;
+    }
+    serialPrintf("#OK pert=%s t1=%lu ms t2=%lu ms du=%.2f\n",
+                 extraPertOn ? "on" : "off", (unsigned long)pertStartMs,
+                 (unsigned long)pertEndMs, pertDu);
 
   } else if (cmd == "runpid") {
     uint32_t pwm, spinup, pre, duration;
