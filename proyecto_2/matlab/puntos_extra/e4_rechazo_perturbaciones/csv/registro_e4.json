@@ -1,0 +1,60 @@
+{
+  "actualizado": "2026-11-30T22:22:58",
+  "condiciones": {
+    "PID_NORMAL": {
+      "ctrl": "PID",
+      "pert_on": false,
+      "t_ini_ms": 250,
+      "t_fin_ms": 550,
+      "du": 0.45,
+      "kp": 0.0354,
+      "ki": 0.025,
+      "kd": 0.0006,
+      "tf": 0.1,
+      "r_ref": 34.77844053404465,
+      "w_stop": 5.0,
+      "u_open": 0.42,
+      "pwm": 255,
+      "n_reps": 3
+    },
+    "PID_PERT": {
+      "ctrl": "PID",
+      "pert_on": true,
+      "t_ini_ms": 250,
+      "t_fin_ms": 550,
+      "du": 0.45,
+      "kp": 0.0354,
+      "ki": 0.025,
+      "kd": 0.0006,
+      "tf": 0.1,
+      "r_ref": 34.77844053404465,
+      "w_stop": 5.0,
+      "u_open": 0.42,
+      "pwm": 255,
+      "n_reps": 3
+    },
+    "OPEN_PERT": {
+      "ctrl": "OPEN",
+      "pert_on": true,
+      "t_ini_ms": 250,
+      "t_fin_ms": 550,
+      "du": 0.45,
+      "kp": 0.0354,
+      "ki": 0.025,
+      "kd": 0.0006,
+      "tf": 0.1,
+      "r_ref": 34.77844053404465,
+      "w_stop": 5.0,
+      "u_open": 0.42,
+      "pwm": 255,
+      "n_reps": 3
+    }
+  },
+  "pid_origen": "PID_v3 (ajuste-controlador)",
+  "t_ini_ms": 250,
+  "t_fin_ms": 550,
+  "du": 0.45,
+  "r_ref": 34.77844053404465,
+  "w_stop": 5.0,
+  "u_open": 0.42
+}
