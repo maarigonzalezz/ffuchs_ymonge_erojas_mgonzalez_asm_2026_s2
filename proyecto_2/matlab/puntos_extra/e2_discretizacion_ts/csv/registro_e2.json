@@ -1,0 +1,48 @@
+{
+  "actualizado": "2026-11-30T21:29:39",
+  "condiciones": {
+    "20ms_EULER": {
+      "ts_ms": 20,
+      "disc": "euler",
+      "kp": 0.0354,
+      "ki": 0.025,
+      "kd": 0.0006,
+      "tf": 0.1,
+      "r_ref": 34.77844053404465,
+      "w_stop": 5.0,
+      "pwm": 255,
+      "n_reps": 3
+    },
+    "20ms_TUSTIN": {
+      "ts_ms": 20,
+      "disc": "tustin",
+      "kp": 0.0354,
+      "ki": 0.025,
+      "kd": 0.0006,
+      "tf": 0.1,
+      "r_ref": 34.77844053404465,
+      "w_stop": 5.0,
+      "pwm": 255,
+      "n_reps": 3
+    },
+    "50ms_EULER": {
+      "ts_ms": 50,
+      "disc": "euler",
+      "kp": 0.0354,
+      "ki": 0.025,
+      "kd": 0.0006,
+      "tf": 0.1,
+      "r_ref": 34.77844053404465,
+      "w_stop": 5.0,
+      "pwm": 255,
+      "n_reps": 3
+    }
+  },
+  "pid_origen": "PID_v3 (ajuste-controlador)",
+  "kp": 0.0354,
+  "ki": 0.025,
+  "kd": 0.0006,
+  "tf": 0.1,
+  "r_ref": 34.77844053404465,
+  "w_stop": 5.0
+}

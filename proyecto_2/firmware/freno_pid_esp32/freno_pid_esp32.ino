@@ -31,7 +31,11 @@ const int PIN_BTN_STOP = 33;
 #endif
 
 // ---------- Muestreo ----------
-const uint32_t TS_US = 20000UL; // Ts = 20 ms
+const uint32_t TS_DEFAULT_US = 20000UL; // Ts nominal = 20 ms
+uint32_t tsUs = TS_DEFAULT_US; // modificable en caliente: ts <10..200 ms> (E2)
+enum DiscMode { DISC_EULER, DISC_TUSTIN };
+DiscMode discMode =
+    DISC_EULER; // por defecto Euler hacia atras; disc <euler|tustin> (E2)
 const uint32_t SERVO_RELEASE_MS =
     500; // espera antes de energizar; ajustar al montaje
 const uint32_t STOP_HOLD_MS = 500;
@@ -432,22 +436,23 @@ PidGains pidGains = {0.0f, 0.0f, 0.0f, 0.05f};
 struct PidState {
   bool primerCiclo; // true: sin historial, la derivada arranca en 0
   float wPrev;      // velocidad filtrada del ciclo anterior [rad/s]
+  float ePrev;      // error del ciclo anterior [rad/s] (usado por Tustin)
   float i;          // integrador (ya multiplicado por Ki)
   float d;          // derivada filtrada
   float e, p, u;    // ultimo error, termino P y salida (para CSV)
   bool clamp;       // true: el anti-windup congelo el integrador en este ciclo
 };
-PidState pid = {true, 0, 0, 0, 0, 0, 0, false};
+PidState pid = {true, 0, 0, 0, 0, 0, 0, 0, false};
 
 void pidReset() {
   pid.primerCiclo = true;
-  pid.wPrev = pid.i = pid.d = pid.e = pid.p = pid.u = 0;
+  pid.wPrev = pid.ePrev = pid.i = pid.d = pid.e = pid.p = pid.u = 0;
   pid.clamp = false;
 }
 
 // Un paso del PID. Devuelve u en [0,1] (0 = freno liberado, 1 = freno maximo).
 float pidPaso(float wRef, float wMeas) {
-  const float ts = (float)TS_US * 1.0e-6f;
+  const float ts = (float)tsUs * 1.0e-6f;
   if (!isfinite(wRef) ||
       !isfinite(wMeas)) { // lectura invalida: no acumular, soltar freno
     pid.u = 0;
@@ -457,20 +462,33 @@ float pidPaso(float wRef, float wMeas) {
   float p = pidGains.kp * e;
 
   // Derivada sobre la medicion (sin golpe por cambios de referencia), filtrada
-  // con Tf.
+  // con Tf (Euler hacia atras o Tustin/bilineal segun discMode).
   if (pid.primerCiclo) {
     pid.d = 0;
     pid.wPrev = wMeas;
     pid.primerCiclo = false;
   } else {
     float tf = pidGains.tf < 0 ? 0 : pidGains.tf;
-    pid.d = (tf / (tf + ts)) * pid.d +
-            (pidGains.kd / (tf + ts)) * (wMeas - pid.wPrev);
+    if (discMode == DISC_TUSTIN) {
+      float den = 2.0f * tf + ts;
+      if (den > 1.0e-6f) {
+        pid.d = ((2.0f * tf - ts) / den) * pid.d +
+                (2.0f * pidGains.kd / den) * (wMeas - pid.wPrev);
+      } else {
+        pid.d = 0.0f;
+      }
+    } else {
+      pid.d = (tf / (tf + ts)) * pid.d +
+              (pidGains.kd / (tf + ts)) * (wMeas - pid.wPrev);
+    }
     pid.wPrev = wMeas;
   }
 
-  // Integrador Euler hacia atras con anti-windup por recorte condicional.
-  float iCand = pid.i + pidGains.ki * ts * e;
+  // Integrador (Euler hacia atras o Tustin trapezoidal) con anti-windup por
+  // recorte condicional.
+  float iCand = (discMode == DISC_TUSTIN)
+                    ? (pid.i + 0.5f * pidGains.ki * ts * (e + pid.ePrev))
+                    : (pid.i + pidGains.ki * ts * e);
   float uCand = p + iCand + pid.d;
   bool satAlta = (uCand > 1.0f && e > 0);
   bool satBaja = (uCand < 0.0f && e < 0);
@@ -484,6 +502,7 @@ float pidPaso(float wRef, float wMeas) {
   if (u > 1.0f)
     u = 1.0f;
   pid.e = e;
+  pid.ePrev = e;
   pid.p = p;
   pid.u = u;
   return u;
@@ -597,7 +616,7 @@ void ejecutarPid(uint32_t now) {
     } else {
       float dt = (float)(now - absState.lastUs) * 1.0e-6f;
       if (!isfinite(dt) || dt < 0.005f)
-        dt = (float)TS_US * 1.0e-6f;
+        dt = (float)tsUs * 1.0e-6f;
       if (dt > 0.25f)
         dt = 0.25f;
       float alphaRaw =
@@ -828,9 +847,10 @@ void imprimirInfo() {
                "parada=GPIO%d\n",
                PIN_MOTOR_PWM, PIN_SERVO, PIN_IR, PIN_BTN_START, PIN_BTN_STOP);
   serialPrintf(
-      "Servo: RELEASE=%.1f CONTACT=%.1f MAX_SAFE=%.1f deg | Ts=%lu ms\n",
+      "Servo: RELEASE=%.1f CONTACT=%.1f MAX_SAFE=%.1f deg | Ts=%lu ms (%s)\n",
       SERVO_RELEASE_DEG, SERVO_CONTACT_DEG, SERVO_MAX_SAFE_DEG,
-      (unsigned long)(TS_US / 1000UL));
+      (unsigned long)(tsUs / 1000UL),
+      (discMode == DISC_TUSTIN) ? "tustin" : "euler");
   serialPrintf(
       "Sensor: P=%lu pulsos/rev, min_pulso=%lu us, ventana=%lu ms, flanco=%s\n",
       (unsigned long)pulsesPerRev, (unsigned long)minPulseUs,
@@ -852,9 +872,10 @@ void imprimirAyuda() {
                "parada=GPIO%d\n",
                PIN_MOTOR_PWM, PIN_SERVO, PIN_IR, PIN_BTN_START, PIN_BTN_STOP);
   serialPrintf(
-      "Ts=%lu ms | servo RELEASE=%.1f CONTACT=%.1f MAX_SAFE=%.1f deg\n",
-      (unsigned long)(TS_US / 1000UL), SERVO_RELEASE_DEG, SERVO_CONTACT_DEG,
-      SERVO_MAX_SAFE_DEG);
+      "Ts=%lu ms (%s) | servo RELEASE=%.1f CONTACT=%.1f MAX_SAFE=%.1f deg\n",
+      (unsigned long)(tsUs / 1000UL),
+      (discMode == DISC_TUSTIN) ? "tustin" : "euler", SERVO_RELEASE_DEG,
+      SERVO_CONTACT_DEG, SERVO_MAX_SAFE_DEG);
   serialPrintf(
       "Sensor: P=%lu pulsos/rev, flanco=%s, min_pulso=%lu us, ventana=%lu ms\n",
       (unsigned long)pulsesPerRev, (IR_EDGE == RISING) ? "RISING" : "FALLING",
@@ -870,7 +891,11 @@ void imprimirAyuda() {
   serialPrintln("  ref <rate> <w_stop>       rampa de referencia: rad/s^2 "
                 "(0.1..5000) y rad/s final (0..1000)");
   serialPrintln("  abs [off | on [a_on a_off fac]]  antibloqueo simplificado "
-                "(por defecto off; ej: abs on 65 40 0.0)");
+                "(por defecto off; ej: abs on 45 25 0.0)");
+  serialPrintln("  ts [10..200]                 periodo de muestreo en ms (por "
+                "defecto 20 ms)");
+  serialPrintln("  disc [euler | tustin]        metodo de discretizacion del "
+                "PID (por defecto euler)");
   serialPrintln("  info         parametros activos (pines, servo, sensor, PID, "
                 "referencia)");
   serialPrintln("  runpid <pwm_ini> <spinup_ms> <pre_ms> <dur_ms>");
@@ -1105,12 +1130,43 @@ void procesarComando(String line) {
     serialPrintf("#OK abs=%s alpha_on=%.1f alpha_off=%.1f factor=%.2f\n",
                  extraAbsOn ? "on" : "off", absAlphaOn, absAlphaOff, absFactor);
 
+  } else if (cmd == "ts") {
+    uint32_t ms;
+    if (n == 1) {
+      // solo consulta
+    } else if (n == 2 && leerEntero(t[1], 10, 200, ms)) {
+      tsUs = ms * 1000UL;
+      nextTickUs = micros() + tsUs;
+      pidReset();
+      absReset();
+    } else {
+      serialPrintln("#ERR uso: ts | ts <10..200 ms>");
+      return;
+    }
+    serialPrintf("#OK ts=%lu ms\n", (unsigned long)(tsUs / 1000UL));
+
+  } else if (cmd == "disc") {
+    if (n == 1) {
+      // solo consulta
+    } else if (n == 2 && t[1].equalsIgnoreCase("euler")) {
+      discMode = DISC_EULER;
+      pidReset();
+    } else if (n == 2 && t[1].equalsIgnoreCase("tustin")) {
+      discMode = DISC_TUSTIN;
+      pidReset();
+    } else {
+      serialPrintln("#ERR uso: disc | disc euler | disc tustin");
+      return;
+    }
+    serialPrintf("#OK disc=%s\n",
+                 (discMode == DISC_TUSTIN) ? "tustin" : "euler");
+
   } else if (cmd == "runpid") {
     uint32_t pwm, spinup, pre, duration;
     if (n != 5 || !leerEntero(t[1], 1, MOTOR_PWM_MAX, pwm) ||
-        !leerEntero(t[2], TS_US / 1000, MAX_STAGE_MS, spinup) ||
+        !leerEntero(t[2], tsUs / 1000, MAX_STAGE_MS, spinup) ||
         !leerEntero(t[3], 0, MAX_STAGE_MS, pre) ||
-        !leerEntero(t[4], TS_US / 1000, MAX_STAGE_MS, duration)) {
+        !leerEntero(t[4], tsUs / 1000, MAX_STAGE_MS, duration)) {
       serialPrintln("#ERR uso: runpid <pwm 1..255> <spinup_ms> <pre_ms> "
                     "<dur_ms>; h = limites");
       return;
@@ -1122,9 +1178,9 @@ void procesarComando(String line) {
     float brake;
     if (n != 6 || !leerEntero(t[1], 1, MOTOR_PWM_MAX, pwm) ||
         !leerReal(t[2], 0, 1, brake) ||
-        !leerEntero(t[3], TS_US / 1000, MAX_STAGE_MS, spinup) ||
+        !leerEntero(t[3], tsUs / 1000, MAX_STAGE_MS, spinup) ||
         !leerEntero(t[4], 0, MAX_STAGE_MS, pre) ||
-        !leerEntero(t[5], TS_US / 1000, MAX_STAGE_MS, duration)) {
+        !leerEntero(t[5], tsUs / 1000, MAX_STAGE_MS, duration)) {
       serialPrintln("#ERR uso: step <pwm 1..255> <u 0..1> <spinup_ms> <pre_ms> "
                     "<dur_ms>; h = limites");
       return;
@@ -1212,7 +1268,7 @@ void setup() {
   pinMode(PIN_IR, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(PIN_IR), isrPulse, IR_EDGE);
 
-  nextTickUs = micros() + TS_US;
+  nextTickUs = micros() + tsUs;
   imprimirAyuda();
   if (!outputsReady)
     serialPrintln("#ERR inicializacion: PWM o calibracion invalidos; "
@@ -1224,10 +1280,10 @@ void loop() {
 
   uint32_t now = micros();
   if ((int32_t)(now - nextTickUs) >= 0) {
-    nextTickUs += TS_US;
+    nextTickUs += tsUs;
     // Omite ticks vencidos en vez de ejecutar muestras artificiales en rafaga.
     if ((int32_t)(now - nextTickUs) >= 0)
-      nextTickUs = now + TS_US;
+      nextTickUs = now + tsUs;
     tickMuestreo();
   }
   leerSerial();
