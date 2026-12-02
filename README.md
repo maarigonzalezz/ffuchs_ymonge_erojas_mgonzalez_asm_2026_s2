@@ -37,10 +37,10 @@ Sistema de control digital de frenado tipo **ABS didáctico** sobre **ESP32 clá
         │   ├── csv/                                   # 12 corridas reales (V1/V2 x OPEN/PID x 3)
         │   └── graficas/                              # 4 figuras (300 dpi)
         └── puntos_extra/                              # Puntos extra funcionales (+15% total junto a E5)
-            ├── e1_antibloqueo_abs/                    # E1 (+5%): lógica antibloqueo simplificada (6 corridas, 3 figs)
-            ├── e2_discretizacion_ts/                  # E2 (+3%): Euler vs Tustin y Ts 20/50 ms (9 corridas, 3 figs)
-            ├── e3_gain_scheduling/                    # E3 (+3%): control por regiones de velocidad (6 corridas, 3 figs)
-            └── e4_rechazo_perturbaciones/             # E4 (+2%): rechazo de perturbaciones físicas (9 corridas, 3 figs)
+            ├── e1_antibloqueo_abs/                    # E1 : lógica antibloqueo simplificada (6 corridas, 3 figs)
+            ├── e2_discretizacion_ts/                  # E2 : Euler vs Tustin y Ts 20/50 ms (9 corridas, 3 figs)
+            ├── e3_gain_scheduling/                    # E3 : control por regiones de velocidad (6 corridas, 3 figs)
+            └── e4_rechazo_perturbaciones/             # E4 : rechazo de perturbaciones físicas (9 corridas, 3 figs)
 ```
 
 > **Nota sobre el Punto Extra E5 (+2%, Identificación semiautomática):** está implementado directamente en `proyecto_2/matlab/caracterizacion_parametros/` (`caracterizacion.py` + `caracterizar_planta.m`) y es accesible también mediante el alias `e5` en `script_master.py`.
