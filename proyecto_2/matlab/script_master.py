@@ -56,6 +56,7 @@ class ModuloSpec:
     acepta_n: bool
     corridas_por_n: int
     args_defecto: tuple[str, ...] = ()
+    args_siempre: tuple[str, ...] = ()
     figuras_clave: tuple[str, ...] = ()
 
 
@@ -70,6 +71,8 @@ MODULOS: tuple[ModuloSpec, ...] = (
         acepta_n=True,
         corridas_por_n=3,
         args_defecto=(),
+        # Mantiene p3 estrictamente en Etapa 3 (p4 se ejecuta por separado en su turno)
+        args_siempre=("--sin-pid",),
         figuras_clave=(
             "fig2_respuesta_escalon_identificacion.png",
             "fig4_polos_y_muestreo.png",
@@ -128,7 +131,7 @@ MODULOS: tuple[ModuloSpec, ...] = (
     ModuloSpec(
         clave="e1",
         aliases=("abs",),
-        titulo="Extra E1 (+5%) — Logica antibloqueo simplificada (ABS)",
+        titulo="Extra E1 — Logica antibloqueo simplificada (ABS)",
         subruta_script="puntos_extra/e1_antibloqueo_abs/abs_exp.py",
         subruta_dir="puntos_extra/e1_antibloqueo_abs",
         usa_hardware=True,
@@ -145,7 +148,7 @@ MODULOS: tuple[ModuloSpec, ...] = (
     ModuloSpec(
         clave="e2",
         aliases=("disc", "ts"),
-        titulo="Extra E2 (+3%) — Discretizaciones (Euler/Tustin) y Ts (20/50 ms)",
+        titulo="Extra E2 — Discretizaciones (Euler/Tustin) y Ts (20/50 ms)",
         subruta_script="puntos_extra/e2_discretizacion_ts/disc_ts.py",
         subruta_dir="puntos_extra/e2_discretizacion_ts",
         usa_hardware=True,
@@ -161,7 +164,7 @@ MODULOS: tuple[ModuloSpec, ...] = (
     ModuloSpec(
         clave="e3",
         aliases=("gs",),
-        titulo="Extra E3 (+3%) — Control por regiones / Gain Scheduling",
+        titulo="Extra E3 — Control por regiones / Gain Scheduling",
         subruta_script="puntos_extra/e3_gain_scheduling/gs_exp.py",
         subruta_dir="puntos_extra/e3_gain_scheduling",
         usa_hardware=True,
@@ -177,7 +180,7 @@ MODULOS: tuple[ModuloSpec, ...] = (
     ModuloSpec(
         clave="e4",
         aliases=("pert",),
-        titulo="Extra E4 (+2%) — Rechazo de perturbaciones reproducibles",
+        titulo="Extra E4 — Rechazo de perturbaciones reproducibles",
         subruta_script="puntos_extra/e4_rechazo_perturbaciones/pert_exp.py",
         subruta_dir="puntos_extra/e4_rechazo_perturbaciones",
         usa_hardware=True,
@@ -651,9 +654,9 @@ def ejecutar_modulo(
                 print("[!] No se pudo detectar la ESP32. Pasa --port COMx manualmente o revisa la conexion.")
                 return 2
 
-        # Proteccion automatica (instantanea unica) antes de sobrescribir resultados originales
-        if not sin_backup:
-            respaldar_modulo(spec, forzar=False, silencioso_si_existe=True)
+    # Proteccion automatica (instantanea unica) antes de modificar datos/graficas de p4 o corridas en vivo
+    if not sin_backup and (not es_solo_matlab or not spec.usa_hardware):
+        respaldar_modulo(spec, forzar=False, silencioso_si_existe=True)
 
     cmd = [sys.executable, "-B", str(script_path)]
 
@@ -668,6 +671,11 @@ def ejecutar_modulo(
     # Puerto serial
     if not es_solo_matlab and puerto_final and not _contiene_flag(extras, "--port"):
         cmd.extend(["--port", puerto_final])
+
+    # Flags que siempre aplican al modulo (ej. --sin-pid en p3 para no disparar p4)
+    for tok in spec.args_siempre:
+        if not _contiene_flag(extras, tok):
+            cmd.append(tok)
 
     # Defaults calibrados propios del modulo (ej. E1 con r_ref=55, alpha_on=35, alpha_off=20)
     if spec.args_defecto and not es_solo_matlab:
@@ -718,18 +726,18 @@ def imprimir_ayuda() -> None:
     backup [--forzar]           Respalda los resultados finales en .backup_defensa/
     restaurar [modulo]          Restaura los resultados originales respaldados
 
-  PROYECTO BASE (100% — Etapas 3 a 6):
+  PROYECTO BASE (Etapas 3 a 6):
     p3 [N] [--port COMx]        Etapa 3 + Extra E5: Caracterizacion automatizada
     p4                          Etapa 4: Diseno PID (Laplace s y plano Z, MATLAB)
     p5 [N] [--port COMx]        Etapa 5: Ajuste experimental (P / PI / PID)
     p6 [N] [--port COMx]        Etapa 6: Experimentos finales (OPEN vs PID, V1/V2)
 
-  PUNTOS EXTRA (+15%):
-    e1 [N] [--port COMx]        Extra E1 (+5%): Antibloqueo simplificado (ABS)
-    e2 [N] [--port COMx]        Extra E2 (+3%): Euler vs Tustin y Ts 20/50 ms
-    e3 [N] [--port COMx]        Extra E3 (+3%): Gain Scheduling por velocidad
-    e4 [N] [--port COMx]        Extra E4 (+2%): Rechazo de perturbaciones
-    e5 [N] [--port COMx]        Alias de p3 (Identificacion semiautomatica +2%)
+  PUNTOS EXTRA:
+    e1 [N] [--port COMx]        Extra E1: Antibloqueo simplificado (ABS)
+    e2 [N] [--port COMx]        Extra E2: Euler vs Tustin y Ts 20/50 ms
+    e3 [N] [--port COMx]        Extra E3: Gain Scheduling por velocidad
+    e4 [N] [--port COMx]        Extra E4: Rechazo de perturbaciones
+    e5 [N] [--port COMx]        Alias de p3 (Identificacion semiautomatica)
 
   EJEMPLOS RAPIDOS PARA DEFENSA (15 MIN):
     python -B script_master.py                     -> Abre menu interactivo
@@ -833,11 +841,11 @@ def menu_interactivo() -> int:
         print(f"  Puerto ESP32: [{puerto_activo.upper()}]   |   Repeticiones N: [{n_activo}]   |   Modo: [{modo}]")
         print(f"  Respaldo originales (.backup_defensa): {'ACTIVO' if tiene_backup else 'se creara automatico al capturar'}")
         print("--------------------------------------------------------------------------------")
-        print("  PROYECTO BASE (100%):                         PUNTOS EXTRA (+15%):")
-        print(f"   p3  Etapa 3 + E5: Caracterizacion ({3*n_activo} corr)    e1  E1 (+5%): ABS ({2*n_activo} corr)")
-        print(f"   p4  Etapa 4: Diseno Laplace/Z (MATLAB)       e2  E2 (+3%): Disc/Ts ({3*n_activo} corr)")
-        print(f"   p5  Etapa 5: Ajuste P/PI/PID ({3*n_activo} corr)         e3  E3 (+3%): Gain Sched ({2*n_activo} corr)")
-        print(f"   p6  Etapa 6: OPEN vs PID V1/V2 ({4*n_activo} corr)       e4  E4 (+2%): Perturb. ({3*n_activo} corr)")
+        print("  PROYECTO BASE (Etapas 3 a 6):                 PUNTOS EXTRA:")
+        print(f"   p3  Etapa 3 + E5: Caracterizacion ({3*n_activo} corr)    e1  E1: ABS ({2*n_activo} corr)")
+        print(f"   p4  Etapa 4: Diseno Laplace/Z (MATLAB)       e2  E2: Disc/Ts ({3*n_activo} corr)")
+        print(f"   p5  Etapa 5: Ajuste P/PI/PID ({3*n_activo} corr)         e3  E3: Gain Sched ({2*n_activo} corr)")
+        print(f"   p6  Etapa 6: OPEN vs PID V1/V2 ({4*n_activo} corr)       e4  E4: Perturb. ({3*n_activo} corr)")
         print("--------------------------------------------------------------------------------")
         print("  CONTROLES:")
         print("   p = detectar/fijar puerto ESP32    t = probar 'info' en vivo    n = cambiar N")

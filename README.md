@@ -1,6 +1,6 @@
 # Proyecto Grupal 2 — Sistema de Control de Frenado ABS (CE 1110, ITCR)
 
-Sistema de control digital de frenado tipo **ABS didáctico** sobre **ESP32 clásica**, con motor DC **JGB37-520** + driver **XY-MOS**, actuador de freno por servomotor **MG996**, sensor óptico **IR AD33838** (`P = 32` pulsos/rev) y pipeline automatizado **Python + MATLAB** que cubre el **100% del proyecto base (Etapas 2–6)** y los **5 puntos extra opcionales (E1–E5, +15%)**, operables desde una sola terminal mediante `script_master.py`.
+Sistema de control digital de frenado tipo **ABS didáctico** sobre **ESP32 clásica**, con motor DC **JGB37-520** + driver **XY-MOS**, actuador de freno por servomotor **MG996**, sensor óptico **IR AD33838** (`P = 32` pulsos/rev) y pipeline automatizado **Python + MATLAB** que cubre el **proyecto base (Etapas 2–6)** y los **5 puntos extra opcionales (E1–E5)**, operables desde una sola terminal mediante `script_master.py`.
 
 ---
 
@@ -36,14 +36,14 @@ Sistema de control digital de frenado tipo **ABS didáctico** sobre **ESP32 clá
         │   ├── finales_resultado.mat / resumen_finales.csv / tabla_finales.tex
         │   ├── csv/                                   # 12 corridas reales (V1/V2 x OPEN/PID x 3)
         │   └── graficas/                              # 4 figuras (300 dpi)
-        └── puntos_extra/                              # Puntos extra funcionales (+15% total junto a E5)
-            ├── e1_antibloqueo_abs/                    # E1 : lógica antibloqueo simplificada (6 corridas, 3 figs)
-            ├── e2_discretizacion_ts/                  # E2 : Euler vs Tustin y Ts 20/50 ms (9 corridas, 3 figs)
-            ├── e3_gain_scheduling/                    # E3 : control por regiones de velocidad (6 corridas, 3 figs)
-            └── e4_rechazo_perturbaciones/             # E4 : rechazo de perturbaciones físicas (9 corridas, 3 figs)
+        └── puntos_extra/                              # Puntos extra opcionales (E1–E4; E5 en caracterizacion_parametros/)
+            ├── e1_antibloqueo_abs/                    # E1: lógica antibloqueo simplificada (6 corridas, 3 figs)
+            ├── e2_discretizacion_ts/                  # E2: Euler vs Tustin y Ts 20/50 ms (9 corridas, 3 figs)
+            ├── e3_gain_scheduling/                    # E3: control por regiones de velocidad (6 corridas, 3 figs)
+            └── e4_rechazo_perturbaciones/             # E4: rechazo de perturbaciones físicas (9 corridas, 3 figs)
 ```
 
-> **Nota sobre el Punto Extra E5 (+2%, Identificación semiautomática):** está implementado directamente en `proyecto_2/matlab/caracterizacion_parametros/` (`caracterizacion.py` + `caracterizar_planta.m`) y es accesible también mediante el alias `e5` en `script_master.py`.
+> **Nota sobre el Punto Extra E5 (Identificación semiautomática):** está implementado directamente en `proyecto_2/matlab/caracterizacion_parametros/` (`caracterizacion.py` + `caracterizar_planta.m`) y es accesible también mediante el alias `e5` en `script_master.py`.
 
 ---
 
@@ -133,10 +133,10 @@ python -B script_master.py <comando> [N] [--port COMx] [opciones_del_modulo...]
 | `p4` | `diseno`, `m2` | **Etapa 4** | Solo MATLAB | Calcula PID SIMC, polos/ceros en Laplace ($s$) y plano $Z$, y simulación no lineal |
 | `p5` | `ajuste` | **Etapa 5** | `3*N` | Captura `P`, `PI`, `PID` (o variante con `--solo`) y genera comparativa + ganador |
 | `p6` | `final`, `finales` | **Etapa 6** | `4*N` | Compara `OPEN` vs `PID` en dos velocidades (`V1` y `V2`) con métricas y tablas |
-| `e1` | `abs` | **Extra E1 (+5%)** | `2*N` | `ABS_OFF` vs `ABS_ON` con umbrales calibrados (`r_ref=55`, `on=35`, `off=20`) |
-| `e2` | `disc`, `ts` | **Extra E2 (+3%)** | `3*N` | Compara `20ms_EULER`, `20ms_TUSTIN` y `50ms_EULER` (plano $Z$ + hardware) |
-| `e3` | `gs` | **Extra E3 (+3%)** | `2*N` | `GS_OFF` vs `GS_ON` (Gain Scheduling en baja velocidad $\omega \le 18\;\text{rad/s}$) |
-| `e4` | `pert` | **Extra E4 (+2%)** | `3*N` | `PID_NORMAL` vs `PID_PERT` vs `OPEN_PERT` (pulso físico `+0.45` en `[250..550] ms`) |
+| `e1` | `abs` | **Extra E1** | `2*N` | `ABS_OFF` vs `ABS_ON` con umbrales calibrados (`r_ref=55`, `on=35`, `off=20`) |
+| `e2` | `disc`, `ts` | **Extra E2** | `3*N` | Compara `20ms_EULER`, `20ms_TUSTIN` y `50ms_EULER` (plano $Z$ + hardware) |
+| `e3` | `gs` | **Extra E3** | `2*N` | `GS_OFF` vs `GS_ON` (Gain Scheduling en baja velocidad $\omega \le 18\;\text{rad/s}$) |
+| `e4` | `pert` | **Extra E4** | `3*N` | `PID_NORMAL` vs `PID_PERT` vs `OPEN_PERT` (pulso físico `+0.45` en `[250..550] ms`) |
 
 ### 4.4. Ejemplos listos para copiar y pegar
 
