@@ -1,0 +1,49 @@
+# Carpetas locales de trabajo y notas
+contexto/
+Claude outputs/
+proyecto_2/FILE_TREE.md
+proyecto_2/matlab/.backup_defensa/
+
+# IDEs, editores y sistema operativo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+
+# Python cache y entornos virtuales
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# MATLAB y capturas temporales
+*.asv
+*.m~
+*.autosave
+matlab_crash_dump.*
+*.partial.csv
+
+# Arduino / ESP32 compilacion temporal
+build/
+*.bin
+*.elf
+
+# LaTeX auxiliares
+*.aux
+*.log
+*.out
+*.bbl
+*.blg
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+*.toc
+*.lof
+*.lot
